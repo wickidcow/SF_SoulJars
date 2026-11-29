@@ -39,6 +39,7 @@ public class SoulJars extends JavaPlugin implements Listener, SlimefunAddon {
 
     @Override
     public void onEnable() {
+        getLogger().info("✦ 👻 Loading SoulJars... ✦ | Original SoulJars by TheBusyBiscuit | Maintained by wickidcow");
         saveDefaultConfig();
         new Metrics(this, 5581);
 
