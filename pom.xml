@@ -2,7 +2,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>io.github.wickidcow</groupId>
     <artifactId>SF_SoulJars</artifactId>
-    <version>1.0.4</version>
+    <version>1.0.5</version>
     <name>SF_SoulJars</name>
     <description>Maintained SoulJars with preserved classic behavior and balanced modern Minecraft mob defaults.</description>
     <url>https://github.com/wickidcow/SF_SoulJars</url>
