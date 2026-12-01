@@ -14,6 +14,18 @@ class ReleaseImmutabilityContract(unittest.TestCase):
             "- name: Publish immutable release", 1
         )[1]
 
+    def test_exact_version_marker_or_existing_explicit_routes(self):
+        expected = "        if: >-\n          (github.event_name == 'workflow_dispatch' &&\n           github.ref_name == github.event.repository.default_branch) ||\n          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||\n          (github.event_name == 'push' && github.ref == 'refs/heads/master' &&\n           contains(github.event.head_commit.message, '[release-souljars-1.0.5]'))\n"
+        self.assertEqual(expected, self.publish[self.publish.index("        if: >-"):self.publish.index("        env:")])
+        self.assertIn("git log -1 --format=%B | grep -Fq '[release-souljars-1.0.5]'", self.publish)
+        self.assertIn("test \"$ARTIFACT_VERSION\" = '1.0.5'", self.publish)
+        self.assertEqual(2, self.publish.count('test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq \'.object.sha\')" = "$GITHUB_SHA"'))
+        self.assertIn("elif ! grep -Fq 'HTTP 404'", self.publish)
+        self.assertIn('gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA"', self.publish)
+        self.assertIn('gh release create "$TAG" "$JAR" --verify-tag', self.publish)
+        self.assertIn('cmp "$JAR" "verified-release/$OUTPUT_NAME"', self.publish)
+        self.assertNotIn("gh release edit", self.publish)
+
     def test_only_explicit_dispatch_or_version_tag_can_publish(self):
         self.assertIn("github.event_name == 'workflow_dispatch' &&", self.publish)
         self.assertIn("github.ref_name == github.event.repository.default_branch", self.publish)

@@ -105,12 +105,29 @@ jobs:
         if: >-
           (github.event_name == 'workflow_dispatch' &&
            github.ref_name == github.event.repository.default_branch) ||
-          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+          (github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+           contains(github.event.head_commit.message, '[release-souljars-1.0.5]'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           TAG="v${ARTIFACT_VERSION}"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$GITHUB_REF" == "refs/heads/master" && "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$ARTIFACT_VERSION" = '1.0.5'
+            git log -1 --format=%B | grep -Fq '[release-souljars-1.0.5]'
+            test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')" = "$GITHUB_SHA"
+            for endpoint in "releases/tags/$TAG" "git/ref/tags/$TAG"; do
+              if gh api "repos/$GITHUB_REPOSITORY/$endpoint" >/dev/null 2>"$RUNNER_TEMP/release-absence.err"; then
+                echo "Refusing to reuse existing tag or release for explicit marker" >&2
+                exit 1
+              elif ! grep -Fq 'HTTP 404' "$RUNNER_TEMP/release-absence.err"; then
+                cat "$RUNNER_TEMP/release-absence.err" >&2
+                exit 1
+              fi
+            done
+          fi
           if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "$TAG" ]]; then
             echo "Refusing a release tag that differs from the JAR version" >&2
             exit 1
@@ -140,5 +157,28 @@ jobs:
             }
             echo "Existing SoulJars release is byte-identical; no asset mutation."
           else
-            gh release create "$TAG" "$JAR" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SF_SoulJars $TAG" --notes "SoulJars 1.0.5 includes the maintained startup notice and stable Paper 26.3 compile validation while preserving the Paper 1.21.11 / Java 21 universal release baseline, Paper 26.2 compilation, classic collection/spawner behavior, the modern Minecraft mob roster and explicit soul requirements. Existing server overrides remain authoritative."
+            # Only create a missing tag, never update one. A tag-push or
+            # explicitly dispatched retry can retain an exact matching tag.
+            if [[ "$GITHUB_REF" == "refs/heads/master" && "$GITHUB_EVENT_NAME" == push ]]; then
+              test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq '.object.sha')" = "$GITHUB_SHA"
+              test -z "$TAG_SOURCE"
+            fi
+            if [[ -z "$TAG_SOURCE" ]]; then
+              for endpoint in "releases/tags/$TAG" "git/ref/tags/$TAG"; do
+                if gh api "repos/$GITHUB_REPOSITORY/$endpoint" >/dev/null 2>"$RUNNER_TEMP/release-absence.err"; then
+                  echo "Refusing to reuse existing tag or release" >&2
+                  exit 1
+                elif ! grep -Fq 'HTTP 404' "$RUNNER_TEMP/release-absence.err"; then
+                  cat "$RUNNER_TEMP/release-absence.err" >&2
+                  exit 1
+                fi
+              done
+              gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" >/dev/null
+            fi
+            test -s "$JAR"
+            unzip -tqq "$JAR"
+            gh release create "$TAG" "$JAR" --verify-tag --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SF_SoulJars $TAG" --notes "SoulJars 1.0.5 includes the maintained startup notice and stable Paper 26.3 compile validation while preserving the Paper 1.21.11 / Java 21 universal release baseline, Paper 26.2 compilation, classic collection/spawner behavior, the modern Minecraft mob roster and explicit soul requirements. Existing server overrides remain authoritative."
+            mkdir -p verified-release
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$OUTPUT_NAME" --dir verified-release
+            cmp "$JAR" "verified-release/$OUTPUT_NAME"
           fi
